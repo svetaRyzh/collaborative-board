@@ -2,6 +2,8 @@
 #include <iostream>
 #include <string>
 
+#include "protocol.hpp"
+
 int main(){
     WSADATA wsa{};
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0){
@@ -28,8 +30,9 @@ int main(){
     serverAddress.sin_family = AF_INET;
     serverAddress.sin_port = htons(54000);
     serverAddress.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    const std::string message = "hello";
-    int sent = sendto(clientSocket, message.data(), static_cast<int>(message.size()), 0, reinterpret_cast<sockaddr*>(&serverAddress), sizeof(serverAddress));
+    const auto packet = makeShootPacket(1,3);
+    int sent = sendto(clientSocket, packet.data(), static_cast<int>(packet.size()), 0, 
+        reinterpret_cast<sockaddr*>(&serverAddress), sizeof(serverAddress));
 
     if (sent == SOCKET_ERROR){
         std::cerr << "sendto failed: " << WSAGetLastError() << '\n';
@@ -37,15 +40,18 @@ int main(){
         WSACleanup();
         return 1;
     }
-    std::cout << "Sent to server: " << message << '\n';
+    std::cout << "Sent SHOOT: sequence=1, weapon=3, bytes=" << sent << '\n';
     char buffer[1024];
     int received = recvfrom(clientSocket, buffer, sizeof(buffer), 0, nullptr, nullptr);
     
     if (received == SOCKET_ERROR){
         std::cerr << "No reply. Error: " << WSAGetLastError() << '\n';
     } else {
-        std::cout << "Reply from server: ";
-        std::cout.write(buffer, received) << '\n';
+        const bool samePacket = received == static_cast<int>(packet.size()) &&
+        std::memcmp(buffer, packet.data(), packet.size()) == 0;
+
+        std::cout << "Received " << received << " bytes\n";
+        std::cout << "Echo matches sent packet: " << (samePacket ? "yes" : "no") << '\n';
     }
 
     closesocket(clientSocket);
