@@ -58,16 +58,20 @@ int main(){
             std::cerr << "Payload size does not match the packet length\n";
             continue;
         }
-        if (type != PacketType::Shoot){
-            std::cerr << "Unknown command\n";
+        
+        if (type == PacketType::Shoot && payloadSize == 1){
+            const auto weaponID = static_cast<std::uint8_t>(buffer[5]);
+            std::cout << "SHOOT: sequence=" << sequenceNumber << ", weapon=" << static_cast<int>(weaponID) << '\n';
+        } else if (type == PacketType::Movement && payloadSize == 12){
+            const float x = readCoordinate(buffer + 5);
+            const float y = readCoordinate(buffer + 9);
+            const float z = readCoordinate(buffer + 13);
+
+            std::cout << "MOVEMENT: sequence=" << sequenceNumber << ", position=(" << x << ", " << y << ", " << z << ")\n";
+        }else {
+            std::cerr << "Unknown command or invalid payload size\n";
             continue;
         }
-        if (payloadSize != 1){
-            std::cerr << "SHOOT must contain one weapon ID\n";
-            continue;
-        }
-        const auto weaponID = static_cast<std::uint8_t>(buffer[5]);
-        std::cout << "SHOOT: sequence=" << sequenceNumber << ", weapon=" << static_cast<int>(weaponID) << '\n';
 
         int sent = sendto(serverSocket, buffer, received, 0, reinterpret_cast<sockaddr*>(&clientAddress), 
             addressSize);

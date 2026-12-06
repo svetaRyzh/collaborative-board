@@ -30,7 +30,7 @@ int main(){
     serverAddress.sin_family = AF_INET;
     serverAddress.sin_port = htons(54000);
     serverAddress.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    const auto packet = makeShootPacket(1,3);
+    const auto packet = makeMovementPacket(2, 12.5f, -7.25f, 0.0f);
     int sent = sendto(clientSocket, packet.data(), static_cast<int>(packet.size()), 0, 
         reinterpret_cast<sockaddr*>(&serverAddress), sizeof(serverAddress));
 
@@ -40,7 +40,7 @@ int main(){
         WSACleanup();
         return 1;
     }
-    std::cout << "Sent SHOOT: sequence=1, weapon=3, bytes=" << sent << '\n';
+    std::cout << "Sent SHOOT: sequence=2, bytes=" << sent << '\n';
     char buffer[1024];
     int received = recvfrom(clientSocket, buffer, sizeof(buffer), 0, nullptr, nullptr);
     
