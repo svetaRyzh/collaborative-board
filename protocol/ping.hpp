@@ -24,5 +24,33 @@ namespace latency{
 
         return packet;
     }
+
+    struct Ping {
+        std::uint16_t sequenceNumber;
+        std::uint64_t clientSendTimeUs;
+    };
+    inline std::optional<Ping> ParsePing(const std::vector<std::uint8_t>& packet){
+        if (packet.size() != 15){
+            return std::nullopt;
+        }
+        if (packet[0] != static_cast<std::uint8_t>(PacketType::Ping)){
+            return std::nullopt;
+        }
+
+        std::size_t offset = 1;
+        const auto sequence = ReadU16(packet, offset);
+        const auto payloadSize = ReadU16(packet, offset);
+        const auto version = ReadU16(packet, offset);
+
+        if (!sequence || payloadSize != 8 || version != protocolVersion){
+            return std::nullopt;
+        }
+        const auto sentTime = ReadU64(packet, offset);
+        if (!sentTime){
+            return std::nullopt;
+        }
+
+        return Ping{sequence.value(), sentTime.value()};
+    }
 }
 

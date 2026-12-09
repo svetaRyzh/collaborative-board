@@ -16,4 +16,30 @@ int main(){
         std::cerr << "FAIL: unexpected PING format\n";
         return 1;
     }
+    const auto parsed = latency::ParsePing(packet);
+    if (!parsed || parsed->sequenceNumber != 7 || parsed->clientSendTimeUs != 1000){
+        std::cerr << "FAIL: could not recover PING fields\n";
+        return 1;
+    }
+    std::cout << "PASS: recovered sequence 7 and time 1000 us\n";
+
+    auto wrongType = packet;
+    wrongType[0] = 4;
+
+    auto wrongSize = packet;
+    wrongSize[4] = 7;
+
+    auto wrongVersion = packet;
+    wrongVersion[6] = 2;
+
+    auto truncated = packet;
+    truncated.pop_back();
+
+    if (latency::ParsePing(wrongType) || latency::ParsePing(wrongSize) ||
+        latency::ParsePing(wrongVersion) || latency::ParsePing(truncated)){
+        std::cerr << "FAIL: invalid PING was accepted\n";
+        return 1;
+    }
+    std::cout << "PASS: PING #7 matches all 15 expected bytes\n";
+    return 0;
 }
