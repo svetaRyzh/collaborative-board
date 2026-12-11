@@ -1,0 +1,28 @@
+#pragma once
+#include <string_view>
+
+namespace experiment {
+
+struct Profile {
+    const char* name;
+    int minDelayMs;
+    int maxDelayMs;
+    int lossPercent;
+};
+
+inline constexpr Profile profiles[] = {
+    {"baseline", 0, 0, 0},
+    {"delay_50", 50, 50, 0},
+    {"delay_100", 100, 100, 0},
+    {"jitter", 50, 150, 0},
+    {"loss_5", 0, 0, 5},
+    {"combined", 80, 120, 5}
+};
+
+inline const Profile* Find(std::string_view name) {
+    for (const auto& profile : profiles) {
+        if (name == profile.name) return &profile;
+    }
+    return nullptr;
+}
+}
