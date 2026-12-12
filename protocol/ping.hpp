@@ -6,7 +6,8 @@ namespace latency{
         Movement = 1,
         Shoot = 2,
         Ping = 3,
-        Pong = 4
+        Pong = 4,
+        Ack = 5
     };
     constexpr std::uint16_t protocolVersion = 1;
 
