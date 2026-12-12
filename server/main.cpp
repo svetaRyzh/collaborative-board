@@ -3,6 +3,11 @@
 #include "../experiment/profiles.hpp"
 #include <chrono>
 #include <random>
+#include <deque>
+#include <tuple>
+#include <algorithm>
+#include <string>
+#include "../protocol/shoot.hpp"
 #include <thread>
 #include <iostream>
 
@@ -12,9 +17,10 @@ std::uint64_t NowUs() {
 }
 
 int main(int argc, char** argv) {
-    const auto* profile = experiment::Find(argc > 1 ? argv[1] : "baseline");
+    bool skipFirstAck = argc == 2 && std::string(argv[1]) == "--drop-first-ack";
+    const auto* profile = experiment::Find(argc > 1 && !skipFirstAck ? argv[1] : "baseline");
     if (!profile || argc > 2) {
-        std::cerr << "Usage: server.exe [baseline|delay_50|delay_100|jitter|loss_5|combined]\n";
+        std::cerr << "Usage: server.exe [baseline|delay_50|delay_100|jitter|loss_5|combined|--drop-first-ack]\n";
         return 1;
     }
     std::mt19937 random(42);
@@ -43,7 +49,9 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    std::cout << "Waiting for PING on 127.0.0.1:54000 (" << profile->name << ")" << std::endl;
+    std::cout << "Waiting for PING or SHOOT on 127.0.0.1:54000 (" << profile->name << ")" << std::endl;
+    using CommandKey = std::tuple<unsigned long, unsigned short, std::uint16_t>;
+    std::deque<CommandKey> recent;
     std::vector<std::uint8_t> packet;
     while (true) {
         packet.resize(1024);
@@ -60,9 +68,30 @@ int main(int argc, char** argv) {
         }
         const auto receivedUs = NowUs();
         packet.resize(received);
+        if (const auto shot = latency::ParseShoot(packet)) {
+            const CommandKey key{sender.sin_addr.s_addr, sender.sin_port, shot->sequence};
+            if (skipFirstAck) {
+                std::cout << "Test: first ACK skipped" << std::endl;
+                skipFirstAck = false;
+            } else {
+                const auto ack = latency::SerializeAck(shot->sequence);
+                if (transport::SendTo(socketHandle, ack, sender) == SOCKET_ERROR)
+                    std::cerr << "ACK send failed: " << WSAGetLastError() << '\n';
+            }
+
+            if (std::find(recent.begin(), recent.end(), key) == recent.end()) {
+                recent.push_back(key);
+                if (recent.size() > 256) recent.pop_front();
+                std::cout << "SHOOT #" << shot->sequence << " applied, weapon="
+                          << static_cast<int>(shot->weapon) << std::endl;
+            } else {
+                std::cout << "Duplicate SHOOT #" << shot->sequence << " ignored" << std::endl;
+            }
+            continue;
+        }
         const auto ping = latency::ParsePing(packet);
         if (!ping) {
-            std::cerr << "Invalid PING discarded\n";
+            std::cerr << "Invalid or unsupported packet discarded\n";
             continue;
         }
 
