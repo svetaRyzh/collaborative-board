@@ -1,5 +1,6 @@
 #pragma once
 #include "../protocol/pong.hpp"
+#include "../reliability/adaptive_timeout.hpp"
 #include <array>
 #include <iomanip>
 #include <ostream>
@@ -26,6 +27,8 @@ public:
     std::size_t Sent() const { return sent; }
     std::size_t Received() const { return received; }
     bool Done() const { return sent == sampleCount && pending == 0; }
+
+    std::uint64_t RtoUs() const { return timeoutEstimate_.RtoUs(); }
 
     void OnSent(std::uint16_t sequence, std::uint64_t now) {
         records.at(sent) = {sequence, now, name, Status::Pending, 1};
@@ -63,8 +66,8 @@ public:
 
         f.status = Status::Received;
         f.rttMs = (now - f.sentUs) / 1000.0;
-        srtt = received == 0 ? f.rttMs : 0.875 * srtt + 0.125 * f.rttMs;
-        f.srttMs = srtt;
+        timeoutEstimate_.OnSample(f.rttMs);
+        f.srttMs = timeoutEstimate_.SrttMs();
         ++received;
         --pending;
         return "received";
@@ -88,7 +91,7 @@ private:
     const char* name;
     std::array<Flight, sampleCount> records{};
     std::size_t sent{}, received{}, pending{};
-    double srtt{};
+    reliability::AdaptiveTimeout timeoutEstimate_;
 };
 using Baseline = Series;
 }
