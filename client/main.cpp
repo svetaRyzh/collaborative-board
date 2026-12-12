@@ -79,14 +79,7 @@ void Measure(SOCKET socket, const sockaddr_in& server, latency::Series& series) 
     }
 }
 
-void RunLatencySeries(SOCKET socketHandle, const sockaddr_in& server,
-                      const experiment::Profile& profile, const std::filesystem::path& path) {
-    latency::Series series(profile.name);
-    Measure(socketHandle, server, series);
-
-    std::ostringstream csv;
-    series.WriteCsv(csv);
-    const auto contents = csv.str();
+void SaveCsv(const std::filesystem::path& path, const std::string& contents) {
     const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
                                     FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) throw std::runtime_error("Cannot create CSV: " + path.string());
@@ -95,14 +88,30 @@ void RunLatencySeries(SOCKET socketHandle, const sockaddr_in& server,
                                  &written, nullptr) && written == contents.size();
     const bool closed = CloseHandle(file) != 0;
     if (!saved || !closed) throw std::runtime_error("Incomplete CSV: " + path.string());
+}
+
+void RunLatencySeries(SOCKET socketHandle, const sockaddr_in& server,
+                      const experiment::Profile& profile, const std::filesystem::path& path) {
+    latency::Series series(profile.name);
+    Measure(socketHandle, server, series);
+
+    std::ostringstream csv;
+    series.WriteCsv(csv);
+    const auto contents = csv.str();
+    SaveCsv(path, contents);
     std::cout << profile.name << ": sent=" << series.Sent() << " received=" << series.Received()
               << " timeout=" << series.Sent() - series.Received() << "\nSaved " << path.string() << '\n';
 }
 
-void SendOneShoot(SOCKET socket, const sockaddr_in& server) {
+struct Delivery {
+    unsigned attempts;
+    std::optional<double> timeToAckMs;
+};
+
+Delivery SendOneShoot(SOCKET socket, const sockaddr_in& server, std::uint16_t sequence,
+                      reliability::AdaptiveTimeout& timeout) {
     reliability::ReliableChannel channel;
-    reliability::AdaptiveTimeout timeout;
-    const latency::Shoot command{17, 3};
+    const latency::Shoot command{sequence, 3};
     const auto bytes = latency::SerializeShoot(command);
     auto sentAt = NowUs();
     const auto firstSent = sentAt;
@@ -110,7 +119,7 @@ void SendOneShoot(SOCKET socket, const sockaddr_in& server) {
         SocketError("sendto", WSAGetLastError());
     channel.OnSent(command.sequence, bytes, sentAt);
     unsigned attempts = 1;
-    std::cout << "SHOOT #17 attempt 1\n";
+    std::cout << "SHOOT #" << sequence << " attempt 1\n";
     std::vector<std::uint8_t> buffer(1024);
     while (channel.PendingCount() != 0) {
         const auto now = NowUs();
@@ -155,15 +164,78 @@ void SendOneShoot(SOCKET socket, const sockaddr_in& server) {
         if (attempts == 1) timeout.OnSample(elapsedMs);
         std::cout << "ACK #" << *ack << ", attempts=" << attempts
                   << ", time-to-ACK=" << elapsedMs << " ms\n";
+        return {attempts, elapsedMs};
     }
-    if (channel.FailedCount()) throw std::runtime_error("SHOOT #17 unconfirmed");
+    std::cout << "SHOOT #" << sequence << " unconfirmed\n";
+    return {attempts, std::nullopt};
+}
+
+void WarmUp(SOCKET socket, const sockaddr_in& server, reliability::AdaptiveTimeout& timeout) {
+    const auto sent = NowUs();
+    const auto ping = latency::SerializePing(0, sent);
+    if (transport::SendTo(socket, ping, server) == SOCKET_ERROR)
+        SocketError("sendto", WSAGetLastError());
+    fd_set readable;
+    FD_ZERO(&readable);
+    FD_SET(socket, &readable);
+    timeval wait{1, 0};
+    const int ready = select(0, &readable, nullptr, nullptr, &wait);
+    if (ready == SOCKET_ERROR) SocketError("select", WSAGetLastError());
+    if (ready == 0) return;
+    sockaddr_in sender{};
+    std::vector<std::uint8_t> buffer(1024);
+    const int size = transport::ReceiveFrom(socket, buffer, sender);
+    const auto now = NowUs();
+    if (size == SOCKET_ERROR) {
+        const int error = WSAGetLastError();
+        if (error == WSAEMSGSIZE) return;
+        SocketError("recvfrom", error);
+    }
+    if (sender.sin_addr.s_addr != server.sin_addr.s_addr || sender.sin_port != server.sin_port)
+        return;
+    buffer.resize(size);
+    const auto pong = latency::ParsePong(buffer);
+    if (pong && pong->sequenceNumber == 0 && pong->clientSendTimeUs == sent)
+        timeout.OnSample((now - sent) / 1000.0);
+}
+
+void RunDeliverySeries(SOCKET socket, const sockaddr_in& server, const char* name,
+                       const std::filesystem::path& path) {
+    reliability::AdaptiveTimeout timeout;
+    WarmUp(socket, server, timeout);
+    std::ostringstream csv;
+    csv << "experiment_id;sequence;sent_at_ms;attempts;status;time_to_ack_ms;rto_before_ms;rto_after_ms\n"
+        << std::fixed << std::setprecision(3);
+    const auto start = NowUs();
+    unsigned delivered = 0;
+    for (std::uint16_t sequence = 1; sequence <= 50; ++sequence) {
+        const auto sentAtMs = (NowUs() - start) / 1000.0;
+        const double rtoBefore = timeout.RtoMs();
+        const auto result = SendOneShoot(socket, server, sequence, timeout);
+        csv << name << ';' << sequence << ';' << sentAtMs << ';' << result.attempts << ';';
+        if (result.timeToAckMs) {
+            ++delivered;
+            csv << "confirmed;" << *result.timeToAckMs;
+        } else {
+            csv << "failed;";
+        }
+        csv << ';' << rtoBefore << ';' << timeout.RtoMs() << '\n';
+    }
+    SaveCsv(path, csv.str());
+    std::cout << name << ": sent=50 confirmed=" << delivered
+              << " failed=" << 50 - delivered << std::endl;
 }
 
 int main(int argc, char** argv) {
+    const bool seriesMode = argc >= 2 && std::string(argv[1]) == "--series";
+    if (seriesMode && argc != 4) {
+        std::cerr << "Usage: client.exe --series profile new.csv\n";
+        return 1;
+    }
     const bool shootMode = argc == 2 && std::string(argv[1]) == "--shoot";
-    const std::filesystem::path path = argc > 1 ? argv[1] : "docs/latency_samples.csv";
+    const std::filesystem::path path = seriesMode ? argv[3] : argc > 1 ? argv[1] : "docs/latency_samples.csv";
     const auto* profile = experiment::Find(argc > 2 ? argv[2] : "baseline");
-    if (!profile || argc > 3) {
+    if (!profile || (!seriesMode && argc > 3)) {
         std::cerr << "Usage: client.exe [csv_path [experiment]]\n";
         return 1;
     }
@@ -186,7 +258,11 @@ int main(int argc, char** argv) {
         server.sin_family = AF_INET;
         server.sin_port = htons(54000);
         server.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        if (shootMode) SendOneShoot(socketHandle, server);
+        if (seriesMode) RunDeliverySeries(socketHandle, server, profile->name, path);
+        else if (shootMode) {
+            reliability::AdaptiveTimeout timeout;
+            if (!SendOneShoot(socketHandle, server, 17, timeout).timeToAckMs) result = 1;
+        }
         else RunLatencySeries(socketHandle, server, *profile, path);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

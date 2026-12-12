@@ -20,10 +20,11 @@ int main(int argc, char** argv) {
     bool skipFirstAck = argc == 2 && std::string(argv[1]) == "--drop-first-ack";
     const auto* profile = experiment::Find(argc > 1 && !skipFirstAck ? argv[1] : "baseline");
     if (!profile || argc > 2) {
-        std::cerr << "Usage: server.exe [baseline|delay_50|delay_100|jitter|loss_5|combined|--drop-first-ack]\n";
+        std::cerr << "Usage: server.exe [baseline|delay_50|delay_100|jitter|loss_5|combined|loss_10|loss_20|delay_100_loss_5|jitter_loss_10|--drop-first-ack]\n";
         return 1;
     }
     std::mt19937 random(42);
+    std::mt19937 shootRandom(2026);
     std::uniform_int_distribution<int> percent(1, 100);
     std::uniform_int_distribution<int> delay(profile->minDelayMs, profile->maxDelayMs);
     WSADATA wsa{};
@@ -69,6 +70,14 @@ int main(int argc, char** argv) {
         const auto receivedUs = NowUs();
         packet.resize(received);
         if (const auto shot = latency::ParseShoot(packet)) {
+            // Model a lost incoming datagram before the server processes it.
+            if (profile->lossPercent && percent(shootRandom) <= profile->lossPercent) {
+                std::cout << "Lost SHOOT #" << shot->sequence << std::endl;
+                continue;
+            }
+            if (profile->maxDelayMs) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(delay(shootRandom)));
+            }
             const CommandKey key{sender.sin_addr.s_addr, sender.sin_port, shot->sequence};
             if (skipFirstAck) {
                 std::cout << "Test: first ACK skipped" << std::endl;
