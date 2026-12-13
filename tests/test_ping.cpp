@@ -8,7 +8,8 @@ int main(){
         0x03,                                           //ping
         0x00, 0x07,                                     //number 7
         0x00, 0x08,                                     //data size 8
-        0x00, 0x01,                                     //version 1
+        0x00, 0x02,                                     //version 2
+        0x00,                                           //requiresAck
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xE8  //time 1000
     };
 
@@ -30,16 +31,18 @@ int main(){
     wrongSize[4] = 7;
 
     auto wrongVersion = packet;
-    wrongVersion[6] = 2;
+    wrongVersion[6] = 1;
+    auto wrongFlag = packet;
+    wrongFlag[7] = 1;
 
     auto truncated = packet;
     truncated.pop_back();
 
     if (latency::ParsePing(wrongType) || latency::ParsePing(wrongSize) ||
-        latency::ParsePing(wrongVersion) || latency::ParsePing(truncated)){
+        latency::ParsePing(wrongVersion) || latency::ParsePing(truncated) || latency::ParsePing(wrongFlag)){
         std::cerr << "FAIL: invalid PING was accepted\n";
         return 1;
     }
-    std::cout << "PASS: PING #7 matches all 15 expected bytes\n";
+    std::cout << "PASS: PING #7 matches all 16 expected bytes\n";
     return 0;
 }

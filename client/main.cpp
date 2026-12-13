@@ -2,6 +2,7 @@
 #include "../telemetry/baseline.hpp"
 #include "../experiment/profiles.hpp"
 #include "../protocol/shoot.hpp"
+#include "../protocol/movement.hpp"
 #include "../reliability/reliable_channel.hpp"
 #include <chrono>
 #include <filesystem>
@@ -232,6 +233,7 @@ int main(int argc, char** argv) {
         std::cerr << "Usage: client.exe --series profile new.csv\n";
         return 1;
     }
+    const bool movementMode = argc == 2 && std::string(argv[1]) == "--movement";
     const bool shootMode = argc == 2 && std::string(argv[1]) == "--shoot";
     const std::filesystem::path path = seriesMode ? argv[3] : argc > 1 ? argv[1] : "docs/latency_samples.csv";
     const auto* profile = experiment::Find(argc > 2 ? argv[2] : "baseline");
@@ -239,7 +241,7 @@ int main(int argc, char** argv) {
         std::cerr << "Usage: client.exe [csv_path [experiment]]\n";
         return 1;
     }
-    if (!shootMode && std::filesystem::exists(path)) {
+    if (!shootMode && !movementMode && std::filesystem::exists(path)) {
         std::cerr << "CSV already exists. Supply a new CSV path to keep both runs.\n";
         return 1;
     }
@@ -259,6 +261,12 @@ int main(int argc, char** argv) {
         server.sin_port = htons(54000);
         server.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         if (seriesMode) RunDeliverySeries(socketHandle, server, profile->name, path);
+        else if (movementMode) {
+            const auto move = latency::SerializeMovement({1, 1.0f, -2.0f, 0.5f});
+            if (transport::SendTo(socketHandle, move, server) == SOCKET_ERROR)
+                SocketError("sendto", WSAGetLastError());
+            std::cout << "MOVEMENT #1 sent" << std::endl;
+        }
         else if (shootMode) {
             reliability::AdaptiveTimeout timeout;
             if (!SendOneShoot(socketHandle, server, 17, timeout).timeToAckMs) result = 1;

@@ -20,6 +20,7 @@ inline std::vector<std::uint8_t> SerializePong(
     WriteU16(packet, ping.sequenceNumber);
     WriteU16(packet, 24);
     WriteU16(packet, protocolVersion);
+    packet.push_back(0); // PONG does not request an ACK.
     WriteU64(packet, ping.clientSendTimeUs);
     WriteU64(packet, serverReceiveTimeUs);
     WriteU64(packet, serverSendTimeUs);
@@ -27,7 +28,7 @@ inline std::vector<std::uint8_t> SerializePong(
 }
 
 inline std::optional<Pong> ParsePong(const std::vector<std::uint8_t>& packet) {
-    if (packet.size() != 31 || packet[0] != static_cast<std::uint8_t>(PacketType::Pong)) {
+    if (packet.size() != 32 || packet[0] != static_cast<std::uint8_t>(PacketType::Pong)) {
         return std::nullopt;
     }
 
@@ -35,10 +36,11 @@ inline std::optional<Pong> ParsePong(const std::vector<std::uint8_t>& packet) {
     const auto sequence = ReadU16(packet, offset);
     const auto size = ReadU16(packet, offset);
     const auto version = ReadU16(packet, offset);
-    if (!sequence || size != 24 || version != protocolVersion) {
+    if (!sequence || size != 24 || version != protocolVersion || packet[offset] != 0) {
         return std::nullopt;
     }
 
+    ++offset;
     const auto clientSent = ReadU64(packet, offset);
     const auto serverReceived = ReadU64(packet, offset);
     const auto serverSent = ReadU64(packet, offset);

@@ -9,7 +9,7 @@ namespace latency{
         Pong = 4,
         Ack = 5
     };
-    constexpr std::uint16_t protocolVersion = 1;
+    constexpr std::uint16_t protocolVersion = 2;
 
     inline std::vector<std::uint8_t> SerializePing(
         std::uint16_t sequenceNumber,
@@ -21,6 +21,7 @@ namespace latency{
         WriteU16(packet, sequenceNumber);
         WriteU16(packet, 8);
         WriteU16(packet, protocolVersion);
+        packet.push_back(0); // PING does not request an ACK.
         WriteU64(packet, clientSendTimeUs);
 
         return packet;
@@ -31,7 +32,7 @@ namespace latency{
         std::uint64_t clientSendTimeUs;
     };
     inline std::optional<Ping> ParsePing(const std::vector<std::uint8_t>& packet){
-        if (packet.size() != 15){
+        if (packet.size() != 16){
             return std::nullopt;
         }
         if (packet[0] != static_cast<std::uint8_t>(PacketType::Ping)){
@@ -43,9 +44,10 @@ namespace latency{
         const auto payloadSize = ReadU16(packet, offset);
         const auto version = ReadU16(packet, offset);
 
-        if (!sequence || payloadSize != 8 || version != protocolVersion){
+        if (!sequence || payloadSize != 8 || version != protocolVersion || packet[offset] != 0){
             return std::nullopt;
         }
+        ++offset;
         const auto sentTime = ReadU64(packet, offset);
         if (!sentTime){
             return std::nullopt;

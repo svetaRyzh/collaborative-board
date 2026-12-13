@@ -1,5 +1,6 @@
 #include "../transport/udp_io.hpp"
 #include "../protocol/pong.hpp"
+#include "../protocol/movement.hpp"
 #include "../experiment/profiles.hpp"
 #include <chrono>
 #include <random>
@@ -96,6 +97,11 @@ int main(int argc, char** argv) {
             } else {
                 std::cout << "Duplicate SHOOT #" << shot->sequence << " ignored" << std::endl;
             }
+            continue;
+        }
+        if (const auto move = latency::ParseMovement(packet)) {
+            std::cout << "MOVEMENT #" << move->sequence << " position=(" << move->x << ", "
+                      << move->y << ", " << move->z << ")" << std::endl;
             continue;
         }
         const auto ping = latency::ParsePing(packet);
