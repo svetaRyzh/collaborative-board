@@ -20,3 +20,10 @@ From the repository root, build both programs with MinGW:
 Run `.\pr1\server.exe` in one PowerShell terminal, then run
 `.\pr1\client.exe` in a second terminal. The client sends four commands
 and checks the server's reply after each one.
+
+## Практическая работа № 4. Предсказание движения в Unreal Engine
+
+Откройте [BoardPrediction.uproject](BoardPrediction/BoardPrediction.uproject) в Unreal Engine 5.9.0. Для сетевой проверки запустите двух игроков в режиме Listen Server и нажмите пробел в окне подключённого клиента.
+
+- [Реализация, версии для сравнения и порядок запуска](docs/Prediction_Implementation.md)
+- [Матрица испытаний T1–T5, скриншоты и журнал](docs/Prediction_Test_Matrix.md)
