@@ -29,3 +29,17 @@ The simple IP profile publishes UDP 7777, runs as uid 10001, and restarts on fai
 Connect two compatible clients to the real VM IP via Unreal console command 'open <VM-IP>:7777'. Confirm both see each other and can jump. Disconnect one and check the other. For a controlled crash test after the server is successfully deployed, end the server process inside the container, inspect RestartCount, then verify client reconnection. Finish using 'docker compose -f deploy/compose.yaml down'.
 
 The above procedure is a prepared plan, not evidence of external connectivity.
+
+## Local IP-profile verification
+
+The Windows editor-hosted dedicated server was started in a separate process, with two separate game processes connecting to loopback UDP 7777.
+
+    $ue = "$HOME\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe"
+    $p = "$PWD\BoardPrediction\BoardPrediction.uproject"
+    & $ue $p /Game/ThirdPerson/Lvl_ThirdPerson -server -port=7777 -log -nullrhi
+    # Run twice from another PowerShell:
+    & $ue $p 127.0.0.1:7777 -game -windowed -ResX=800 -ResY=450
+
+The server reported IpNetDriver listening on 7777 and two independent successful Join requests. Both clients received 'Welcomed by server'. The server log recorded requests and approvals for jumps from both characters; both clients displayed the replicated characters and jumps. This demonstrates separate local processes, not an external VM or packaged Linux binary.
+
+The user also successfully built the Win64 Development Editor target twice: the second build included BoardGameInstance and linked UnrealEditor-BoardPrediction.dll. A missing MSVC delayimp.lib initially blocked linking; the corresponding VS v143 x64/x86 tools were repaired.
