@@ -1,0 +1,11 @@
+[2026.12.21-04.18.33:730][  0]LogNet: Name:GameNetDriver Def:GameNetDriver IpNetDriver_0 IpNetDriver listening on port 7777
+[2026.12.21-04.21.48:614][692]LogNet: Join succeeded: [client]
+[2026.12.21-04.23.38:186][187]LogNet: Join succeeded: [client]
+[2026.12.21-04.24.30:794][662]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_1] Сервер получил запрос на прыжок
+[2026.12.21-04.24.30:800][662]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_1] Прыжок разрешен!
+[2026.12.21-04.24.35:430][800]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_1] Сервер получил запрос на прыжок
+[2026.12.21-04.24.35:434][800]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_1] Прыжок разрешен!
+[2026.12.21-04.24.52:225][293]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_1] Сервер получил запрос на прыжок
+[2026.12.21-04.24.52:226][293]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_1] Прыжок разрешен!
+[2026.12.21-04.25.49:359][645]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_0] Сервер получил запрос на прыжок
+[2026.12.21-04.25.49:361][645]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_0] Прыжок разрешен!

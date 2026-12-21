@@ -7,7 +7,9 @@ namespace latency{
         Shoot = 2,
         Ping = 3,
         Pong = 4,
-        Ack = 5
+        Ack = 5,
+        KeyExchange = 10,
+        Encrypted = 11
     };
     constexpr std::uint16_t protocolVersion = 2;
 

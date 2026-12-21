@@ -1,0 +1,6 @@
+**
+!deploy/
+!deploy/Dockerfile
+!deploy/artifact/
+!deploy/artifact/LinuxServer/
+!deploy/artifact/LinuxServer/**

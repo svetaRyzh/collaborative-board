@@ -1,0 +1,46 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.9",
+  "Category": "",
+  "Description": "",
+  "Plugins": [
+    {
+      "Name": "ModelingToolsEditorMode",
+      "Enabled": true,
+      "TargetAllowList": [
+        "Editor"
+      ]
+    },
+    {
+      "Name": "GameplayStateTree",
+      "Enabled": true
+    },
+    {
+      "Name": "ControlRig",
+      "Enabled": true
+    },
+    {
+      "Name": "FullBodyIK",
+      "Enabled": true
+    },
+    {
+      "Enabled": true,
+      "Name": "OnlineSubsystemSteam"
+    },
+    {
+      "Enabled": true,
+      "Name": "OnlineSubsystemNull"
+    },
+    {
+      "Enabled": true,
+      "Name": "SteamSockets"
+    }
+  ],
+  "Modules": [
+    {
+      "Name": "BoardPrediction",
+      "LoadingPhase": "Default",
+      "Type": "Runtime"
+    }
+  ]
+}
