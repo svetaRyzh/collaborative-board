@@ -4,6 +4,15 @@ A client-server project for a shared drawing board, written in C++.
 The first practical assignment implements and tests the UDP protocol
 for exchanging commands between a console client and a server.
 
+## Practical assignment 6: UDP encryption
+
+- [Security design, build instructions and local tests](docs/Security.md)
+- [Cloudflare Spectrum deployment plan (not deployed)](docs/Cloudflare_Spectrum_Setup.md)
+
+Build with `tools\build_security.cmd` (MSVC x64 and OpenSSL 3 SDK).
+The script produces the client, server and cryptographic unit tests.
+Run the server and client with `--secure` to use UDP port 9000.
+
 ## Practical assignment 1
 
 - [Client, server and packet definitions](pr1/)

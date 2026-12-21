@@ -1,4 +1,5 @@
-#include "../transport/udp_io.hpp"
+#include "../transport/secure_udp.hpp"
+#include <ws2tcpip.h>
 #include "../telemetry/baseline.hpp"
 #include "../experiment/profiles.hpp"
 #include "../protocol/shoot.hpp"
@@ -22,14 +23,14 @@ void SocketError(const char* operation, int code) {
     throw std::runtime_error(std::string(operation) + ": " + std::to_string(code));
 }
 
-void ReceiveReply(SOCKET socket, const sockaddr_in& server, latency::Series& series) {
+void ReceiveReply(transport::ClientTransport& wire, SOCKET socket, const sockaddr_in& server, latency::Series& series) {
     std::vector<std::uint8_t> buffer(1024);
     sockaddr_in sender{};
-    const int bytes = transport::ReceiveFrom(socket, buffer, sender);
+    const int bytes = wire.ReceiveFrom(socket, buffer, sender);
     const auto now = NowUs();
     if (bytes == SOCKET_ERROR) {
         const int error = WSAGetLastError();
-        if (error == WSAEMSGSIZE) {
+        if (error == WSAEMSGSIZE || error == WSAEWOULDBLOCK) {
             std::cerr << "Oversized datagram discarded\n";
             return;
         }
@@ -48,7 +49,7 @@ void ReceiveReply(SOCKET socket, const sockaddr_in& server, latency::Series& ser
     std::cout << "PONG #" << pong->sequenceNumber << ' ' << series.OnPong(*pong, now) << '\n';
 }
 
-void Measure(SOCKET socket, const sockaddr_in& server, latency::Series& series) {
+void Measure(transport::ClientTransport& wire, SOCKET socket, const sockaddr_in& server, latency::Series& series) {
     auto nextSend = NowUs();
     while (!series.Done()) {
         const auto now = NowUs();
@@ -57,7 +58,7 @@ void Measure(SOCKET socket, const sockaddr_in& server, latency::Series& series) 
         if (series.Sent() < latency::sampleCount && now >= nextSend) {
             const auto sequence = static_cast<std::uint16_t>(series.Sent() + 1);
             const auto packet = latency::SerializePing(sequence, now);
-            if (transport::SendTo(socket, packet, server) == SOCKET_ERROR)
+            if (wire.SendTo(socket, packet, server) == SOCKET_ERROR)
                 SocketError("sendto", WSAGetLastError());
             series.OnSent(sequence, now);
             nextSend = now + intervalUs;
@@ -76,7 +77,7 @@ void Measure(SOCKET socket, const sockaddr_in& server, latency::Series& series) 
         FD_SET(socket, &readable);
         const int ready = select(0, &readable, nullptr, nullptr, &wait);
         if (ready == SOCKET_ERROR) SocketError("select", WSAGetLastError());
-        if (ready > 0) ReceiveReply(socket, server, series);
+        if (ready > 0) ReceiveReply(wire, socket, server, series);
     }
 }
 
@@ -91,10 +92,10 @@ void SaveCsv(const std::filesystem::path& path, const std::string& contents) {
     if (!saved || !closed) throw std::runtime_error("Incomplete CSV: " + path.string());
 }
 
-void RunLatencySeries(SOCKET socketHandle, const sockaddr_in& server,
+void RunLatencySeries(transport::ClientTransport& wire, SOCKET socketHandle, const sockaddr_in& server,
                       const experiment::Profile& profile, const std::filesystem::path& path) {
     latency::Series series(profile.name);
-    Measure(socketHandle, server, series);
+    Measure(wire, socketHandle, server, series);
 
     std::ostringstream csv;
     series.WriteCsv(csv);
@@ -109,14 +110,14 @@ struct Delivery {
     std::optional<double> timeToAckMs;
 };
 
-Delivery SendOneShoot(SOCKET socket, const sockaddr_in& server, std::uint16_t sequence,
+Delivery SendOneShoot(transport::ClientTransport& wire, SOCKET socket, const sockaddr_in& server, std::uint16_t sequence,
                       reliability::AdaptiveTimeout& timeout) {
     reliability::ReliableChannel channel;
     const latency::Shoot command{sequence, 3};
     const auto bytes = latency::SerializeShoot(command);
     auto sentAt = NowUs();
     const auto firstSent = sentAt;
-    if (transport::SendTo(socket, bytes, server) == SOCKET_ERROR)
+    if (wire.SendTo(socket, bytes, server) == SOCKET_ERROR)
         SocketError("sendto", WSAGetLastError());
     channel.OnSent(command.sequence, bytes, sentAt);
     unsigned attempts = 1;
@@ -127,7 +128,7 @@ Delivery SendOneShoot(SOCKET socket, const sockaddr_in& server, std::uint16_t se
         const auto deadline = sentAt + timeout.RtoUs();
         if (now >= deadline) {
             for (const auto& retry : channel.CollectForRetransmission(now, timeout.RtoUs())) {
-                if (transport::SendTo(socket, retry.rawBytes, server) == SOCKET_ERROR)
+                if (wire.SendTo(socket, retry.rawBytes, server) == SOCKET_ERROR)
                     SocketError("sendto", WSAGetLastError());
                 sentAt = retry.lastSentAtUs;
                 attempts = retry.attempts;
@@ -149,11 +150,11 @@ Delivery SendOneShoot(SOCKET socket, const sockaddr_in& server, std::uint16_t se
 
         sockaddr_in sender{};
         buffer.resize(1024);
-        const int count = transport::ReceiveFrom(socket, buffer, sender);
+        const int count = wire.ReceiveFrom(socket, buffer, sender);
         const auto receivedAt = NowUs();
         if (count == SOCKET_ERROR) {
             const int error = WSAGetLastError();
-            if (error == WSAEMSGSIZE) continue;
+            if (error == WSAEMSGSIZE || error == WSAEWOULDBLOCK) continue;
             SocketError("recvfrom", error);
         }
         if (sender.sin_addr.s_addr != server.sin_addr.s_addr || sender.sin_port != server.sin_port)
@@ -171,10 +172,10 @@ Delivery SendOneShoot(SOCKET socket, const sockaddr_in& server, std::uint16_t se
     return {attempts, std::nullopt};
 }
 
-void WarmUp(SOCKET socket, const sockaddr_in& server, reliability::AdaptiveTimeout& timeout) {
+void WarmUp(transport::ClientTransport& wire, SOCKET socket, const sockaddr_in& server, reliability::AdaptiveTimeout& timeout) {
     const auto sent = NowUs();
     const auto ping = latency::SerializePing(0, sent);
-    if (transport::SendTo(socket, ping, server) == SOCKET_ERROR)
+    if (wire.SendTo(socket, ping, server) == SOCKET_ERROR)
         SocketError("sendto", WSAGetLastError());
     fd_set readable;
     FD_ZERO(&readable);
@@ -185,11 +186,11 @@ void WarmUp(SOCKET socket, const sockaddr_in& server, reliability::AdaptiveTimeo
     if (ready == 0) return;
     sockaddr_in sender{};
     std::vector<std::uint8_t> buffer(1024);
-    const int size = transport::ReceiveFrom(socket, buffer, sender);
+    const int size = wire.ReceiveFrom(socket, buffer, sender);
     const auto now = NowUs();
     if (size == SOCKET_ERROR) {
         const int error = WSAGetLastError();
-        if (error == WSAEMSGSIZE) return;
+        if (error == WSAEMSGSIZE || error == WSAEWOULDBLOCK) return;
         SocketError("recvfrom", error);
     }
     if (sender.sin_addr.s_addr != server.sin_addr.s_addr || sender.sin_port != server.sin_port)
@@ -200,10 +201,10 @@ void WarmUp(SOCKET socket, const sockaddr_in& server, reliability::AdaptiveTimeo
         timeout.OnSample((now - sent) / 1000.0);
 }
 
-void RunDeliverySeries(SOCKET socket, const sockaddr_in& server, const char* name,
+void RunDeliverySeries(transport::ClientTransport& wire, SOCKET socket, const sockaddr_in& server, const char* name,
                        const std::filesystem::path& path) {
     reliability::AdaptiveTimeout timeout;
-    WarmUp(socket, server, timeout);
+    WarmUp(wire, socket, server, timeout);
     std::ostringstream csv;
     csv << "experiment_id;sequence;sent_at_ms;attempts;status;time_to_ack_ms;rto_before_ms;rto_after_ms\n"
         << std::fixed << std::setprecision(3);
@@ -212,7 +213,7 @@ void RunDeliverySeries(SOCKET socket, const sockaddr_in& server, const char* nam
     for (std::uint16_t sequence = 1; sequence <= 50; ++sequence) {
         const auto sentAtMs = (NowUs() - start) / 1000.0;
         const double rtoBefore = timeout.RtoMs();
-        const auto result = SendOneShoot(socket, server, sequence, timeout);
+        const auto result = SendOneShoot(wire, socket, server, sequence, timeout);
         csv << name << ';' << sequence << ';' << sentAtMs << ';' << result.attempts << ';';
         if (result.timeToAckMs) {
             ++delivered;
@@ -228,6 +229,14 @@ void RunDeliverySeries(SOCKET socket, const sockaddr_in& server, const char* nam
 }
 
 int main(int argc, char** argv) {
+    const bool secureMode = argc >= 2 && std::string(argv[1]) == "--secure";
+    if (secureMode) { ++argv; --argc; }
+    std::string host = "127.0.0.1";
+    if (secureMode && argc >= 3 && std::string(argv[1]) == "--host") {
+        host = argv[2];
+        argv += 2; argc -= 2;
+    }
+    const bool tamperMode = secureMode && argc == 2 && std::string(argv[1]) == "--tamper";
     const bool seriesMode = argc >= 2 && std::string(argv[1]) == "--series";
     if (seriesMode && argc != 4) {
         std::cerr << "Usage: client.exe --series profile new.csv\n";
@@ -241,7 +250,7 @@ int main(int argc, char** argv) {
         std::cerr << "Usage: client.exe [csv_path [experiment]]\n";
         return 1;
     }
-    if (!shootMode && !movementMode && std::filesystem::exists(path)) {
+    if (!shootMode && !movementMode && !tamperMode && std::filesystem::exists(path)) {
         std::cerr << "CSV already exists. Supply a new CSV path to keep both runs.\n";
         return 1;
     }
@@ -258,20 +267,31 @@ int main(int argc, char** argv) {
     try {
         sockaddr_in server{};
         server.sin_family = AF_INET;
-        server.sin_port = htons(54000);
-        server.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        if (seriesMode) RunDeliverySeries(socketHandle, server, profile->name, path);
+        server.sin_port = htons(secureMode ? transport::securePort : 54000);
+        addrinfo hints{}; hints.ai_family = AF_INET; hints.ai_socktype = SOCK_DGRAM;
+        addrinfo* addresses = nullptr;
+        if (getaddrinfo(host.c_str(), nullptr, &hints, &addresses) != 0 || !addresses)
+            throw std::runtime_error("Cannot resolve server address");
+        server.sin_addr = reinterpret_cast<sockaddr_in*>(addresses->ai_addr)->sin_addr;
+        freeaddrinfo(addresses);
+        transport::ClientTransport wire;
+        if (secureMode) wire.Handshake(socketHandle, server);
+        if (seriesMode) RunDeliverySeries(wire, socketHandle, server, profile->name, path);
+        else if (tamperMode) {
+            const auto move = latency::SerializeMovement({2, 1.0f, -2.0f, 0.5f});
+            wire.Tamper(socketHandle, server, move);
+        }
         else if (movementMode) {
             const auto move = latency::SerializeMovement({1, 1.0f, -2.0f, 0.5f});
-            if (transport::SendTo(socketHandle, move, server) == SOCKET_ERROR)
+            if (wire.SendTo(socketHandle, move, server) == SOCKET_ERROR)
                 SocketError("sendto", WSAGetLastError());
             std::cout << "MOVEMENT #1 sent" << std::endl;
         }
         else if (shootMode) {
             reliability::AdaptiveTimeout timeout;
-            if (!SendOneShoot(socketHandle, server, 17, timeout).timeToAckMs) result = 1;
+            if (!SendOneShoot(wire, socketHandle, server, 17, timeout).timeToAckMs) result = 1;
         }
-        else RunLatencySeries(socketHandle, server, *profile, path);
+        else RunLatencySeries(wire, socketHandle, server, *profile, path);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         result = 1;
