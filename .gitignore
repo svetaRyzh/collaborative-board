@@ -5,3 +5,8 @@
 /BoardPrediction/DerivedDataCache/
 /BoardPrediction/Intermediate/
 /BoardPrediction/Saved/
+
+/BoardPrediction/Binaries/
+/BoardPrediction/.vs/
+/BoardPrediction/*.sln
+/deploy/artifact/*

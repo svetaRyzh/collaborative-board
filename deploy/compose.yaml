@@ -1,0 +1,11 @@
+services:
+  server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: board-prediction:pr7
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    ports:
+      - "7777:7777/udp"
