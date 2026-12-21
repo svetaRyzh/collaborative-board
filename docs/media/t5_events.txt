@@ -1,0 +1,12 @@
+[2026.12.20-15.56.38:438][285]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_0] Client 1: Пробел нажат
+[2026.12.20-15.56.38:877][288]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_1] Server: Сервер получил запрос на прыжок
+[2026.12.20-15.56.38:878][288]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_1] Server: Прыжок разрешен!
+[2026.12.20-15.56.43:103][316]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_0] Client 1: Пробел нажат
+[2026.12.20-15.56.43:393][318]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_1] Server: Сервер получил запрос на прыжок
+[2026.12.20-15.56.43:393][318]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_1] Server: Прыжок отклонен
+[2026.12.20-15.56.53:167][359]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_0] Client 1: Пробел нажат
+[2026.12.20-15.56.53:576][362]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_1] Server: Сервер получил запрос на прыжок
+[2026.12.20-15.56.53:577][362]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_1] Server: Прыжок разрешен!
+[2026.12.20-15.56.57:803][390]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_0] Client 1: Пробел нажат
+[2026.12.20-15.56.58:232][393]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_1] Server: Сервер получил запрос на прыжок
+[2026.12.20-15.56.58:232][393]LogBlueprintUserMessages: [BP_ThirdPersonCharacter_C_1] Server: Прыжок отклонен

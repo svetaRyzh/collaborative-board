@@ -1,4 +1,4 @@
-#include "../transport/udp_io.hpp"
+#include "../transport/secure_udp.hpp"
 #include "../protocol/pong.hpp"
 #include "../protocol/movement.hpp"
 #include "../experiment/profiles.hpp"
@@ -18,6 +18,10 @@ std::uint64_t NowUs() {
 }
 
 int main(int argc, char** argv) {
+    const bool secureMode = argc >= 2 && std::string(argv[1]) == "--secure";
+    if (secureMode) { ++argv; --argc; }
+    const bool bindAny = secureMode && argc >= 2 && std::string(argv[1]) == "--bind-any";
+    if (bindAny) { ++argv; --argc; }
     bool skipFirstAck = argc == 2 && std::string(argv[1]) == "--drop-first-ack";
     const auto* profile = experiment::Find(argc > 1 && !skipFirstAck ? argv[1] : "baseline");
     if (!profile || argc > 2) {
@@ -42,8 +46,8 @@ int main(int argc, char** argv) {
 
     sockaddr_in address{};
     address.sin_family = AF_INET;
-    address.sin_port = htons(54000);
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = htons(secureMode ? transport::securePort : 54000);
+    address.sin_addr.s_addr = htonl(bindAny ? INADDR_ANY : INADDR_LOOPBACK);
     if (bind(socketHandle, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR) {
         std::cerr << "bind failed: " << WSAGetLastError() << '\n';
         closesocket(socketHandle);
@@ -51,8 +55,15 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    std::cout << "Waiting for PING or SHOOT on 127.0.0.1:54000 (" << profile->name << ")" << std::endl;
-    using CommandKey = std::tuple<unsigned long, unsigned short, std::uint16_t>;
+    std::cout << "Waiting for " << (secureMode ? "ENCRYPTED" : "plain UDP")
+              << " on " << (bindAny ? "0.0.0.0" : "127.0.0.1") << ':'
+              << (secureMode ? transport::securePort : 54000) << " (" << profile->name << ")" << std::endl;
+    transport::ServerSessions sessions;
+    auto sendReply = [&](const security::Bytes& reply, const sockaddr_in& sender) {
+        return secureMode ? sessions.SendTo(socketHandle, reply, sender)
+                          : transport::SendTo(socketHandle, reply, sender);
+    };
+    using CommandKey = std::tuple<unsigned long, unsigned short, std::uint64_t, std::uint16_t>;
     std::deque<CommandKey> recent;
     std::vector<std::uint8_t> packet;
     while (true) {
@@ -70,6 +81,8 @@ int main(int argc, char** argv) {
         }
         const auto receivedUs = NowUs();
         packet.resize(received);
+        std::uint64_t sessionId = 0;
+        if (secureMode && !sessions.Receive(socketHandle, sender, packet, sessionId)) continue;
         if (const auto shot = latency::ParseShoot(packet)) {
             // Model a lost incoming datagram before the server processes it.
             if (profile->lossPercent && percent(shootRandom) <= profile->lossPercent) {
@@ -79,13 +92,13 @@ int main(int argc, char** argv) {
             if (profile->maxDelayMs) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(delay(shootRandom)));
             }
-            const CommandKey key{sender.sin_addr.s_addr, sender.sin_port, shot->sequence};
+            const CommandKey key{sender.sin_addr.s_addr, sender.sin_port, sessionId, shot->sequence};
             if (skipFirstAck) {
                 std::cout << "Test: first ACK skipped" << std::endl;
                 skipFirstAck = false;
             } else {
                 const auto ack = latency::SerializeAck(shot->sequence);
-                if (transport::SendTo(socketHandle, ack, sender) == SOCKET_ERROR)
+                if (sendReply(ack, sender) == SOCKET_ERROR)
                     std::cerr << "ACK send failed: " << WSAGetLastError() << '\n';
             }
 
@@ -120,7 +133,7 @@ int main(int argc, char** argv) {
             std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
         }
         const auto reply = latency::SerializePong(*ping, receivedUs, NowUs());
-        if (transport::SendTo(socketHandle, reply, sender) == SOCKET_ERROR) {
+        if (sendReply(reply, sender) == SOCKET_ERROR) {
             std::cerr << "sendto failed: " << WSAGetLastError() << '\n';
             continue;
         }

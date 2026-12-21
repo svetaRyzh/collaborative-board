@@ -1,2 +1,7 @@
 *.exe
 *.obj
+/build/
+
+/BoardPrediction/DerivedDataCache/
+/BoardPrediction/Intermediate/
+/BoardPrediction/Saved/
